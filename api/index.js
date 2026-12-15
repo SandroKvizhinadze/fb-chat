@@ -24,13 +24,8 @@ const privacyHtml = `<!DOCTYPE html>
 </body>
 </html>`;
 
-app.get('/', (req, res) => {
-  res.status(200).send(privacyHtml);
-});
-
-app.get('/privacy', (req, res) => {
-  res.status(200).send(privacyHtml);
-});
+app.get('/', (req, res) => res.status(200).send(privacyHtml));
+app.get('/privacy', (req, res) => res.status(200).send(privacyHtml));
 
 async function getUserName(psid) {
   if (userProfiles[psid]) return userProfiles[psid];
@@ -48,6 +43,52 @@ async function getUserName(psid) {
   }
   return `Customer · ${psid.slice(-4)}`;
 }
+
+app.get('/sync', async (req, res) => {
+  try {
+    const meRes = await axios.get('https://graph.facebook.com/v21.0/me', {
+      params: { fields: 'id', access_token: PAGE_ACCESS_TOKEN },
+    });
+    const pageId = meRes.data.id;
+
+    const convRes = await axios.get('https://graph.facebook.com/v21.0/me/conversations', {
+      params: {
+        fields: 'participants,messages.limit(15){id,message,from,created_time}',
+        limit: 20,
+        access_token: PAGE_ACCESS_TOKEN,
+      },
+    });
+
+    let syncedCount = 0;
+    for (const conv of convRes.data.data || []) {
+      const customer = conv.participants?.data?.find((p) => p.id !== pageId);
+      if (!customer) continue;
+
+      const psid = customer.id;
+      if (customer.name) userProfiles[psid] = customer.name;
+
+      const msgs = (conv.messages?.data || [])
+        .filter((m) => m.message)
+        .reverse()
+        .map((m) => ({
+          id: m.id,
+          sender: m.from?.id === pageId ? 'page' : 'customer',
+          senderName: customer.name || `Customer · ${psid.slice(-4)}`,
+          text: m.message,
+          timestamp: m.created_time,
+        }));
+
+      if (msgs.length > 0) {
+        conversations[psid] = msgs;
+        syncedCount++;
+      }
+    }
+
+    res.json({ success: true, syncedConversations: syncedCount });
+  } catch (error) {
+    res.status(500).json({ error: error.response?.data || error.message });
+  }
+});
 
 app.get('/webhook', (req, res) => {
   if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === VERIFY_TOKEN) {
