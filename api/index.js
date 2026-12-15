@@ -13,6 +13,25 @@ const conversations = {};
 const userProfiles = {};
 const confirmedOrders = [];
 
+const privacyHtml = `<!DOCTYPE html>
+<html lang="ka">
+<head><meta charset="UTF-8"><title>Privacy Policy</title></head>
+<body style="font-family: sans-serif; max-width: 700px; margin: 40px auto; line-height: 1.6;">
+  <h1>Privacy Policy (კონფიდენციალურობის პოლიტიკა)</h1>
+  <p>წინამდებარე აპლიკაცია გამოიყენება Facebook Messenger-ის საშუალებით მომხმარებლებთან კომუნიკაციისა და წიგნის შეკვეთების დასამუშავებლად.</p>
+  <p><strong>შეგროვებული მონაცემები:</strong> მომხმარებლის სახელი, გვარი, საკონტაქტო ტელეფონის ნომერი და მიწოდების მისამართი გამოიყენება მხოლოდ საკურიერო მიწოდების განსახორციელებლად და არ გადაეცემა მესამე პირებს სხვა მიზნით.</p>
+  <p><strong>მონაცემთა წაშლა:</strong> მომხმარებელს ნებისმიერ დროს შეუძლია მოითხოვოს საკუთარი მონაცემების წაშლა Messenger-ში მოწერით ან ელ-ფოსტაზე: kvizhinadzesandro9@gmail.com</p>
+</body>
+</html>`;
+
+app.get('/', (req, res) => {
+  res.status(200).send(privacyHtml);
+});
+
+app.get('/privacy', (req, res) => {
+  res.status(200).send(privacyHtml);
+});
+
 async function getUserName(psid) {
   if (userProfiles[psid]) return userProfiles[psid];
   try {
