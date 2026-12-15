@@ -1,0 +1,110 @@
+const express = require('express');
+const axios = require('axios');
+const cors = require('cors');
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+const VERIFY_TOKEN = process.env.VERIFY_TOKEN;
+const PAGE_ACCESS_TOKEN = process.env.PAGE_ACCESS_TOKEN;
+
+const conversations = {};
+const userProfiles = {};
+const confirmedOrders = [];
+
+async function getUserName(psid) {
+  if (userProfiles[psid]) return userProfiles[psid];
+  try {
+    const response = await axios.get(`https://graph.facebook.com/v21.0/${psid}`, {
+      params: { fields: 'first_name,last_name', access_token: PAGE_ACCESS_TOKEN },
+    });
+    const fullName = `${response.data.first_name || ''} ${response.data.last_name || ''}`.trim();
+    if (fullName) {
+      userProfiles[psid] = fullName;
+      return fullName;
+    }
+  } catch (err) {
+    console.error('პროფილის შეცდომა:', err.message);
+  }
+  return `Customer · ${psid.slice(-4)}`;
+}
+
+app.get('/webhook', (req, res) => {
+  if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === VERIFY_TOKEN) {
+    return res.status(200).send(req.query['hub.challenge']);
+  }
+  res.sendStatus(403);
+});
+
+app.post('/webhook', async (req, res) => {
+  const body = req.body;
+  if (body.object === 'page') {
+    for (const entry of body.entry) {
+      const event = entry.messaging?.[0];
+      if (!event || !event.message || event.message.is_echo || !event.message.text) continue;
+
+      const senderPsid = event.sender.id;
+      const senderName = await getUserName(senderPsid);
+      if (!conversations[senderPsid]) conversations[senderPsid] = [];
+      conversations[senderPsid].push({
+        id: event.message.mid || Date.now().toString(),
+        sender: 'customer',
+        senderName,
+        text: event.message.text,
+        timestamp: new Date().toISOString(),
+      });
+    }
+    return res.status(200).send('EVENT_RECEIVED');
+  }
+  res.sendStatus(404);
+});
+
+app.get('/messages', (req, res) => {
+  const enriched = {};
+  for (const [psid, msgs] of Object.entries(conversations)) {
+    const name = userProfiles[psid] || `Customer · ${psid.slice(-4)}`;
+    enriched[psid] = msgs.map((m) => ({ ...m, senderName: name }));
+  }
+  res.json(enriched);
+});
+
+app.post('/send-reply', async (req, res) => {
+  const { recipientPsid, messageText } = req.body;
+  try {
+    await axios.post(
+      'https://graph.facebook.com/v21.0/me/messages',
+      { recipient: { id: recipientPsid }, message: { text: messageText } },
+      { headers: { Authorization: `Bearer ${PAGE_ACCESS_TOKEN}`, 'Content-Type': 'application/json' } }
+    );
+    if (!conversations[recipientPsid]) conversations[recipientPsid] = [];
+    conversations[recipientPsid].push({
+      id: Date.now().toString(),
+      sender: 'page',
+      senderName: userProfiles[recipientPsid] || `Customer · ${recipientPsid.slice(-4)}`,
+      text: messageText,
+      timestamp: new Date().toISOString(),
+    });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.response?.data || error.message });
+  }
+});
+
+app.post('/create-order', (req, res) => {
+  const order = {
+    id: Date.now().toString(),
+    ...req.body,
+    personalId: '12345678',
+    status: 'pending_easyway',
+    createdAt: new Date().toISOString(),
+  };
+  confirmedOrders.unshift(order);
+  res.json({ success: true, order });
+});
+
+app.get('/orders', (req, res) => {
+  res.json(confirmedOrders);
+});
+
+module.exports = app;
