@@ -302,6 +302,8 @@ function formatTranscript(senderName, messages) {
   ].join('\n');
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function runSalesAssistant(senderName, sanitizedMessages) {
   const prompt = formatTranscript(senderName, sanitizedMessages);
 
@@ -330,10 +332,15 @@ async function runSalesAssistant(senderName, sanitizedMessages) {
   };
 
   let response;
-  try {
-    response = await attemptGenerate('gemini-2.5-flash', 10000);
-  } catch {
-    response = await attemptGenerate('gemini-2.5-flash-lite', 10000);
+  const modelsToTry = ['gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-3-flash-preview'];
+  for (let i = 0; i < modelsToTry.length; i++) {
+    try {
+      response = await attemptGenerate(modelsToTry[i], 14000);
+      if (response) break;
+    } catch (err) {
+      if (i === modelsToTry.length - 1) throw err;
+      await sleep(900);
+    }
   }
 
   const parsed = JSON.parse(response.text.trim());
@@ -468,14 +475,14 @@ async function fetchUserName(psid) {
   }
 }
 
-async function sendTypingIndicator(recipientId) {
+async function sendSenderAction(recipientId, action) {
   try {
     await axios.post(`https://graph.facebook.com/v21.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`, {
       recipient: { id: recipientId },
-      sender_action: 'typing_on',
+      sender_action: action,
     });
   } catch {
-    // Ignore typing indicator errors
+    // Ignore sender_action errors
   }
 }
 
@@ -486,13 +493,17 @@ async function sendMessengerText(recipientId, text) {
   });
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Realistic humanoid delays (reading incoming text + typing each outgoing reply by length)
+function calculateReadDelay(incomingText) {
+  const len = (incomingText || '').trim().length;
+  return Math.min(2400, Math.max(850, 750 + len * 25 + Math.floor(Math.random() * 400)));
+}
 
-function calculateHumanDelay(text, replyCount) {
-  const charCount = (text || '').trim().length;
-  const maxPerMsg = replyCount >= 3 ? 1700 : 2300;
-  const raw = 650 + charCount * 35 + Math.floor(Math.random() * 250);
-  return Math.min(maxPerMsg, Math.max(950, raw));
+function calculateHumanTypingDelay(replyText) {
+  const charCount = (replyText || '').trim().length;
+  const reactionPause = 1100 + Math.floor(Math.random() * 600); // 1.1s - 1.7s natural pause before/during typing
+  const typingTime = charCount * 85; // ~85ms per character (~12 chars/sec human Georgian typing)
+  return Math.min(6500, Math.max(2000, reactionPause + typingTime));
 }
 
 app.get('/', (req, res) => res.send('Bot server is running.'));
@@ -561,7 +572,14 @@ app.post('/webhook', async (req, res) => {
 
         if (!state.globalAiEnabled || !convo.aiEnabled) continue;
 
-        await sendTypingIndicator(customerPsid);
+        // 1. Human-like pause before opening chat, then mark message as "Seen"
+        await sleep(700 + Math.floor(Math.random() * 500));
+        await sendSenderAction(customerPsid, 'mark_seen');
+
+        // 2. Read the customer's message before starting to type
+        await sleep(calculateReadDelay(text));
+        await sendSenderAction(customerPsid, 'typing_on');
+
         const analysis = await runSalesAssistant(convo.name, convo.messages.slice(-40));
         convo.orderDraft = analysis.orderDraft;
 
@@ -592,11 +610,10 @@ app.post('/webhook', async (req, res) => {
         }
 
         if (analysis.shouldReply) {
-          const count = analysis.replies.length;
-          for (let i = 0; i < count; i++) {
+          for (let i = 0; i < analysis.replies.length; i++) {
             const replyText = analysis.replies[i];
-            await sendTypingIndicator(customerPsid);
-            await sleep(calculateHumanDelay(replyText, count));
+            await sendSenderAction(customerPsid, 'typing_on');
+            await sleep(calculateHumanTypingDelay(replyText));
             await sendMessengerText(customerPsid, replyText);
             convo.messages.push({
               id: `bot_${Date.now()}_${Math.random()}`,
@@ -607,6 +624,8 @@ app.post('/webhook', async (req, res) => {
             });
             convo.updatedAt = Date.now();
           }
+        } else {
+          await sendSenderAction(customerPsid, 'typing_off');
         }
 
         await saveState(state);
