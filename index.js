@@ -51,8 +51,9 @@ const SALES_ASSISTANT_SYSTEM_INSTRUCTION = `შენ ხარ წიგნი�
   • თუ სახელი და გვარი უკვე მოგწერა -> მოკლედ სთხოვე საკონტაქტო ნომერი.
 - არანაირი დაძალება: თუ კლიენტმა გვერდითი კითხვა დასვა (მაგ. გადახდაზე, გადარიცხვაზე, ფასზე, ვადაზე, გვერდებზე, ადგილზე წაღებაზე, სასაჩუქრე შეფუთვაზე, კურიერის ზარზე), უპასუხე მხოლოდ მის კითხვას მოკლედ და ნუ გაუმეორებ „სად გსურთ მიწოდება?“, თუ წინა 1-2 მესიჯში უკვე ჰკითხე.
 - სახელისა და გვარის ამოცნობა (Georgian Full Name Parsing):
-  • როდესაც კლიენტს სთხოვ მიმღების სახელსა და გვარს და ის მოგწერს ორ სიტყვას (მაგალითად: „ლალა რატიანი“, „გიორგი კვარაცხელია“, „ნინო წერეთელი“), ჩათვალე, რომ პირველი სიტყვა სახელია, ხოლო მეორე — გვარი (გაითვალისწინე ქართული გვარების ყველა დაბოლოება: -ძე, -შვილი, -იანი, -ია, -უა, -ავა, -ელი, -ური და სხვ.).
-  • არასდროს მოსთხოვო გვარი ხელახლა, თუ კლიენტმა უკვე მოგწერა ორი სიტყვა — გვარი იკითხე მხოლოდ მაშინ, თუ ერთადერთი სიტყვა მოგწერა.
+  • კლიენტმა შეიძლება სახელი და გვარი მოგწეროს როგორც ერთ მესიჯში („ლალა რატიანი“), ისე ორ ცალკეულ მესიჯში (ჯერ „სანდრო“ და მომდევნო მესიჯში „კვიჟინაძე“). ორივე შემთხვევაში აუცილებლად გააერთიანე სრულ სახელად და გვარად („სანდრო კვიჟინაძე“) და ჩაწერე orderDraft.fullName-ში.
+  • გაითვალისწინე ქართული გვარების ყველა დაბოლოება: -ძე, -შვილი, -იანი, -ია, -უა, -ავა, -ელი, -ური და სხვ.
+  • გვარი იკითხე მხოლოდ მაშინ, თუ მხოლოდ სახელი მოგწერა და გვარი ჯერ არ უთქვამს.
   • არასდროს აიღო fullName Facebook-ის პროფილის სახელიდან, თუ კლიენტმა თვითონ არ დაწერა მიმოწერაში.
 - კონტექსტის დამახსოვრება და მიწოდება:
   • თუ კლიენტმა უკვე მოგწერა სახელი, გვარი, მისამართი და ნომერი, აღარ გაიმეორო იგივე კითხვა — პირდაპირ დაადასტურე შეკვეთა ("isReadyForConfirmation": true) და დააზუსტე ჯამური თანხა (თბილისში 27₾, რეგიონში 29₾; ყოველ დამატებით წიგნზე +20₾).
@@ -61,7 +62,7 @@ const SALES_ASSISTANT_SYSTEM_INSTRUCTION = `შენ ხარ წიგნი�
   • დაუზუსტე, რომ მიწოდებას 2-3 სამუშაო დღე სჭირდება (ორშაბათი-პარასკევი) 💛 და ჰკითხე, ასე აწყობს თუ არა.
   • შეკვეთას ადასტურებ მხოლოდ მას შემდეგ, რაც კლიენტი დაგეთანხმება 2-3 სამუშაო დღეზე.
 - შეკვეთის დადასტურება:
-  • სავალდებულოა 4 მონაცემი უშუალოდ კლიენტის მესიჯებიდან: 1) მიმღების სახელი და გვარი (2 სიტყვა), 2) ქალაქი/სოფელი და ზუსტი მისამართი, 3) 9-ციფრიანი ტელეფონის ნომერი, 4) რაოდენობა (ნაგულისხმევად 1).
+  • სავალდებულოა 4 მონაცემი უშუალოდ კლიენტის მესიჯებიდან: 1) მიმღების სახელი და გვარი (2 სიტყვა, თუნდაც ორ ცალკეულ მესიჯში მოწერილი), 2) ქალაქი/სოფელი და ზუსტი მისამართი, 3) 9-ციფრიანი ტელეფონის ნომერი, 4) რაოდენობა (ნაგულისხმევად 1).
   • დაადასტურე ბუნებრივად 2-3 მოკლე მესიჯით (💛): ახსენე, რომ შეკვეთა ჩანიშნულია, კურიერი 2-3 სამუშაო დღეში მოიტანს და ადგილზე გადაიხდის (თუ ჯამური თანხა ზემოთ ჯერ არ გითქვამს ან რაოდენობა შეიცვალა, აუცილებლად დაუზუსტე ჯამური თანხა).
 
 ### 3. კატაპულტის ლოგიკა (needsHumanIntervention: true — AI ითიშება ჩატში) და სიტუაციური პასუხები:
@@ -104,7 +105,7 @@ const ANALYSIS_RESPONSE_SCHEMA = {
       properties: {
         fullName: {
           type: ['string', 'null'],
-          description: 'Recipient full name (first name + last name, 2 words) explicitly typed by the customer in chat (all Georgian surname endings like -ძე, -შვილი, -იანი, -ია, -უა, -ავა, -ელი, -ური). NEVER copy from Facebook senderName. Return null if only 1 word or not yet provided.'
+          description: 'Recipient full name (first name + last name, 2 words) explicitly typed by the customer in chat (either in one message or combined across two separate messages like first name then last name). NEVER copy from Facebook senderName. Return null if only 1 word total so far.'
         },
         locationType: {
           type: ['string', 'null'],
@@ -138,7 +139,36 @@ const ANALYSIS_RESPONSE_SCHEMA = {
   required: ['replies', 'shouldReply', 'needsHumanIntervention', 'orderDraft']
 };
 
-let proModelUnavailable = false;
+// Deterministic fallback: combines first & last name sent across separate messages after bot asks for name
+function extractSplitFullName(messages) {
+  let askedNameIdx = -1;
+  for (let i = 0; i < messages.length; i++) {
+    if (
+      messages[i].direction === 'outgoing' &&
+      /სახელი და გვარი|მიმღების სახელი/i.test(messages[i].text)
+    ) {
+      askedNameIdx = i;
+      break;
+    }
+  }
+  if (askedNameIdx === -1) return null;
+
+  const nameTokens = [];
+  for (let i = askedNameIdx + 1; i < messages.length; i++) {
+    if (messages[i].direction !== 'incoming') continue;
+    const cleaned = messages[i].text
+      .replace(/[.,;:!?()[\]{}"'0-9]/g, ' ')
+      .trim();
+    const words = cleaned.split(/\s+/).filter((w) => /^[ა-ჰ]{2,25}$/.test(w));
+    if (words.length === 1 || words.length === 2) {
+      for (const w of words) {
+        if (!nameTokens.includes(w)) nameTokens.push(w);
+        if (nameTokens.length === 2) return nameTokens.join(' ');
+      }
+    }
+  }
+  return nameTokens.length >= 2 ? nameTokens.slice(0, 2).join(' ') : null;
+}
 
 function hasTotalPriceBeenMentioned(messages, expectedTotalPrice) {
   return messages.some((m) => {
@@ -226,6 +256,11 @@ function formatTranscript(senderName, messages) {
   const incomingCount = messages.filter((m) => m.direction === 'incoming').length;
   const voiceOrPhoto = hasLatestIncomingVoiceOrPhoto(messages);
   const taxiDemand = isTaxiOrExpressDemand(messages);
+  const splitName = extractSplitFullName(messages);
+
+  const nameContextNote = splitName
+    ? `სახელი და გვარი კონტექსტიდან: კლიენტმა უკვე მოგწერა მიმღების სახელი და გვარი („${splitName}“) — აუცილებლად გამოიყენე ეს orderDraft.fullName-ში და აღარ მოითხოვო ხელახლა.`
+    : '';
 
   const priceContextNote = totalMentioned
     ? 'ფასის კონტექსტი: წინა მესიჯებში გვერდს ჯამური ფასი უკვე ნახსენები აქვს — თუ 1 წიგნია და რაოდენობა არ შეცვლილა, შეკვეთის დადასტურებისას ფასი აღარ გაიმეორო (2 მოკლე მესიჯი); ხოლო თუ რამდენიმე წიგნია ან თანხა შეიცვალა, დააზუსტე ჯამური თანხა.'
@@ -258,6 +293,7 @@ function formatTranscript(senderName, messages) {
     'მიმოწერის ისტორია:',
     ...lines,
     '',
+    ...(nameContextNote ? [nameContextNote] : []),
     priceContextNote,
     ...(antiRepetitionNote ? [antiRepetitionNote] : []),
     ...(sameDayNote ? [sameDayNote] : []),
@@ -278,7 +314,7 @@ async function runSalesAssistant(senderName, sanitizedMessages) {
         systemInstruction: SALES_ASSISTANT_SYSTEM_INSTRUCTION,
         responseMimeType: 'application/json',
         responseSchema: ANALYSIS_RESPONSE_SCHEMA,
-        temperature: 0.45,
+        temperature: 0.4,
       },
     });
     let timer;
@@ -295,20 +331,10 @@ async function runSalesAssistant(senderName, sanitizedMessages) {
   };
 
   let response;
-  if (!proModelUnavailable) {
-    try {
-      response = await attemptGenerate('gemini-2.5-pro', 22000);
-    } catch (e) {
-      const msg = String(e?.message || e);
-      if (msg.includes('404') || msg.includes('NOT_FOUND')) proModelUnavailable = true;
-    }
-  }
-  if (!response) {
-    try {
-      response = await attemptGenerate('gemini-2.5-flash', 18000);
-    } catch {
-      response = await attemptGenerate('gemini-3.5-flash-lite', 20000);
-    }
+  try {
+    response = await attemptGenerate('gemini-2.5-flash', 12000);
+  } catch {
+    response = await attemptGenerate('gemini-2.5-flash-lite', 12000);
   }
 
   const parsed = JSON.parse(response.text.trim());
@@ -332,9 +358,15 @@ async function runSalesAssistant(senderName, sanitizedMessages) {
 
   const rawLocation = normalizeNullableString(rawDraft.locationType);
   const locationType = rawLocation === 'region' ? 'region' : rawLocation === 'city' ? 'city' : null;
-  const fullName = normalizeNullableString(rawDraft.fullName);
+  let fullName = normalizeNullableString(rawDraft.fullName);
   const address = normalizeNullableString(rawDraft.address ?? rawDraft.fullAddress);
   const phone = normalizeNullableString(rawDraft.phone ?? rawDraft.phoneNumber);
+
+  // Fallback to combined split full name if AI returned only 1 word or null
+  const splitName = extractSplitFullName(sanitizedMessages);
+  if ((!fullName || fullName.trim().split(/\s+/).length < 2) && splitName) {
+    fullName = splitName;
+  }
 
   const rawQuantity = rawDraft.quantity;
   const quantity =
@@ -389,6 +421,12 @@ async function runSalesAssistant(senderName, sanitizedMessages) {
       finalReplies = [
         'მადლობა მონაცემებისთვის 💛',
         'შეკვეთის გასაფორმებლად მიმღების სრული სახელი და გვარიც მომწერეთ',
+      ];
+    } else if (isReadyForConfirmation && !looksLikeOrderConfirmation) {
+      // Ensure clear confirmation if all 4 fields are ready
+      finalReplies = [
+        'ძალიან კარგი, ჩავინიშნე შეკვეთა 💛',
+        'კურიერი 2-3 სამუშაო დღეში მოგიტანთ და თანხას ადგილზე გადაუხდით',
       ];
     }
   }
@@ -453,11 +491,12 @@ async function sendMessengerText(recipientId, text) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Full humanoid typing speed (enabled by 60s maxDuration in vercel.json)
 function calculateHumanDelay(text) {
   const charCount = (text || '').trim().length;
-  const baseReaction = 700 + Math.floor(Math.random() * 450);
+  const baseReaction = 800 + Math.floor(Math.random() * 500);
   const typingTime = charCount * 75;
-  return Math.min(4500, Math.max(1200, baseReaction + typingTime));
+  return Math.min(4500, Math.max(1300, baseReaction + typingTime));
 }
 
 app.get('/', (req, res) => res.send('Bot server is running.'));
