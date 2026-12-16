@@ -621,16 +621,26 @@ app.post(['/send-reply', '/api/send'], async (req, res) => {
   }
 });
 
-app.post(['/toggle-ai', '/api/catapult'], async (req, res) => {
+// Universal AI Toggle & Reset Exceptions
+app.all(['/toggle-ai', '/api/catapult', '/reset-exceptions'], async (req, res) => {
   try {
-    const body = req.body || {};
+    const body = { ...(req.query || {}), ...(req.body || {}) };
     const targetId = body.psid || body.senderId || body.id;
     const state = await getState();
 
+    if (req.path === '/reset-exceptions' || body.resetAll === true) {
+      Object.values(state.conversations).forEach((c) => {
+        c.aiEnabled = true;
+        c.needsHumanIntervention = false;
+      });
+      await saveState(state);
+      return res.json({ success: true, resetAll: true });
+    }
+
     let nextEnabled;
-    if (body.enabled !== undefined) nextEnabled = Boolean(body.enabled);
-    else if (body.aiEnabled !== undefined) nextEnabled = Boolean(body.aiEnabled);
-    else if (body.active !== undefined) nextEnabled = !Boolean(body.active);
+    if (body.enabled !== undefined) nextEnabled = body.enabled === true || body.enabled === 'true';
+    else if (body.aiEnabled !== undefined) nextEnabled = body.aiEnabled === true || body.aiEnabled === 'true';
+    else if (body.active !== undefined) nextEnabled = !(body.active === true || body.active === 'true');
 
     if (targetId && state.conversations[targetId]) {
       const convoEnable = nextEnabled !== undefined ? nextEnabled : !state.conversations[targetId].aiEnabled;
