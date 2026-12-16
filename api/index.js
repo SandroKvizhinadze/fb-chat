@@ -1,170 +1,759 @@
-const express = require('express');
-const axios = require('axios');
-const cors = require('cors');
+import express from 'express';
+import { GoogleGenAI } from '@google/genai';
 
 const app = express();
-app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '256kb' }));
 
-const VERIFY_TOKEN = process.env.VERIFY_TOKEN;
-const PAGE_ACCESS_TOKEN = process.env.PAGE_ACCESS_TOKEN;
+// დროებითი მეხსიერება შეტყობინებებისთვის (Vercel Serverless Function-ისთვის)
+// შენიშვნა: სრული მდგრადობისთვის სასურველია ბაზის (მაგ. Vercel KV / Supabase) მიბმა
+const conversations = new Map();
+const userProfiles = new Map();
 
-const conversations = {};
-const userProfiles = {};
-const confirmedOrders = [];
+const VERIFY_TOKEN = process.env.VERIFY_TOKEN || 'my_verify_token';
+const PAGE_ACCESS_TOKEN = process.env.PAGE_ACCESS_TOKEN || '';
 
-const privacyHtml = `<!DOCTYPE html>
-<html lang="ka">
-<head><meta charset="UTF-8"><title>Privacy Policy</title></head>
-<body style="font-family: sans-serif; max-width: 700px; margin: 40px auto; line-height: 1.6;">
-  <h1>Privacy Policy (კონფიდენციალურობის პოლიტიკა)</h1>
-  <p>წინამდებარე აპლიკაცია გამოიყენება Facebook Messenger-ის საშუალებით მომხმარებლებთან კომუნიკაციისა და წიგნის შეკვეთების დასამუშავებლად.</p>
-  <p><strong>შეგროვებული მონაცემები:</strong> მომხმარებლის სახელი, გვარი, საკონტაქტო ტელეფონის ნომერი და მიწოდების მისამართი გამოიყენება მხოლოდ საკურიერო მიწოდების განსახორციელებლად და არ გადაეცემა მესამე პირებს სხვა მიზნით.</p>
-  <p><strong>მონაცემთა წაშლა:</strong> მომხმარებელს ნებისმიერ დროს შეუძლია მოითხოვოს საკუთარი მონაცემების წაშლა Messenger-ში მოწერით ან ელ-ფოსტაზე: kvizhinadzesandro9@gmail.com</p>
-</body>
-</html>`;
+const SALES_ASSISTANT_SYSTEM_INSTRUCTION = `შენ ხარ წიგნის „განთავისუფლდი მოლოდინებისგან“ კონსულტანტი Facebook Messenger-ში.
 
-app.get('/', (req, res) => res.status(200).send(privacyHtml));
-app.get('/privacy', (req, res) => res.status(200).send(privacyHtml));
+### 1. პროდუქტი, ფასები და მიწოდების პირობები:
+- წიგნის დასახელება: „განთავისუფლდი მოლოდინებისგან“.
+- პარამეტრები: 100 გვერდი, A4 ფორმატი, შავ-თეთრი ბეჭდვა, რბილი ყდა.
+- წიგნის ფასი: 1 ცალი — 20 ლარი.
+- საკურიერო მომსახურება:
+  • თბილისში (დედაქალაქში): 7 ლარი (ჯამში 1 წიგნი = 27 ლარი).
+  • რეგიონებში და სოფლებში: 9 ლარი (ჯამში 1 წიგნი = 29 ლარი).
+  • რამდენიმე წიგნის შეკვეთისას საკურიერო ემატება მხოლოდ ერთხელ (მაგალითად: 2 წიგნი თბილისში = 20+20+7 = 47 ლარი; რეგიონში = 20+20+9 = 49 ლარი; ყოველ დამატებით წიგნზე +20 ლარი).
+- მიწოდების ვადა: მთელი საქართველოს მასშტაბით (თბილისშიც და სოფლებშიც) ერთნაირია — 2-3 სამუშაო დღე (ითვლება მხოლოდ სამუშაო დღეები, ორშაბათი-პარასკევი).
+- გადახდა: ადგილზე კურიერთან მიღებისას — როგორც ნაღდი ანგარიშსწორებით (ქეშით), ისე საბანკო გადარიცხვით. (არასდროს გამოიყენო „ხელში აიღებთ“, დაწერე „როდესაც წიგნს მიიღებთ“).
+- კურიერის ზარი / დროის შეცვლა: კურიერი მოსვლამდე 1 საათით ადრე რეკავს და საჭიროების შემთხვევაში კლიენტს შეუძლია მასთან შეათანხმოს დრო ან მისამართი.
+- ადგილზე წაღება (Pickup): არ გვაქვს, მოქმედებს მხოლოდ საკურიერო მომსახურება.
+- სასაჩუქრე შეფუთვა: არ გვაქვს.
+- პირადი ნომერი: არასდროს მოითხოვო.
 
-async function getUserName(psid) {
-  if (userProfiles[psid]) return userProfiles[psid];
-  try {
-    const response = await axios.get(`https://graph.facebook.com/v21.0/${psid}`, {
-      params: { fields: 'first_name,last_name', access_token: PAGE_ACCESS_TOKEN },
-    });
-    const fullName = `${response.data.first_name || ''} ${response.data.last_name || ''}`.trim();
-    if (fullName) {
-      userProfiles[psid] = fullName;
-      return fullName;
-    }
-  } catch (err) {
-    console.error('პროფილის შეცდომა:', err.message);
+### 2. სტილი, გრამატიკა და დიალოგის წესები:
+- ენა: სწორი, გამართული ქართული, ასოების გაორმაგების გარეშე („გადაიხდით“ და არა „გადაიხდიით“, „კი“ და არა „კიი“). მოერიდე კანცელარიულ სიტყვებს („შეადგენს“, „განხორციელდება“, „საჭიროა მოგვწეროთ“, „გთხოვთ მოგვწეროთ“, „ღირებულებაა“, „მიწოდება ხდება“). ისაუბრე თბილად, მარტივად, თავაზიანად და თქვენობით ფორმაში.
+- ფორმატი: პასუხი დაყავი 2-3 მოკლე, ცალკეულ მესიჯად (თითო მესიჯი 5-10 სიტყვა; მოკლე გვერდით კითხვაზე შეიძლება 1-2 მოკლე მესიჯი), ადამიანური ტონით, ზედმეტი ძახილის ნიშნების გარეშე. Emoji გამოიყენე ზომიერად (სტანდარტულ დიალოგში 1 ყვითელი გული 💛; პრობლემებსა და კატაპულტის დროს ემოჯიები არ გამოიყენო).
+- მარტივ მისალმებაზე („გამარჯობა“, „სალამი“) წინასწარ არ მიაყარო ფასი და პირობები — უპასუხე 2 მოკლე თბილი მესიჯით: „გამარჯობა 💛“ / „რით შემიძლია დაგეხმაროთ?“.
+- კითხვები დასვი ნაბიჯ-ნაბიჯ (არასდროს ჩამოწერო 1) 2) 3) სია ერთ მესიჯში):
+  • „როგორ შევიძინო?“ / „რა ღირს?“ -> 1) „წიგნი 20 ლარი ღირს 💛“ 2) „თანხას გადაიხდით კურიერთან, როდესაც წიგნს მიიღებთ“ 3) „სად გსურთ მიწოდება?“.
+  • თუ მხოლოდ ქალაქი დაწერა -> მოკლედ უთხარი ჯამური ფასი (თბილისში 27 ლარი, სხვა ქალაქსა და სოფლებში 29 ლარი) და ჰკითხე ზუსტი მისამართი.
+  • თუ მისამართი უკვე მოგწერა -> უთხარი ჯამური ფასი (თუ ჯერ არ გითქვამს) და ჰკითხე მიმღების სახელი და გვარი.
+  • თუ სახელი და გვარი უკვე მოგწერა -> მოკლედ სთხოვე საკონტაქტო ნომერი.
+- არანარი დაძალება: თუ კლიენტმა გვერდითი კითხვა დასვა (მაგ. გადახდაზე, გადარიცხვაზე, ფასზე, გვერდებზე, ადგილზე წაღებაზე, სასაჩუქრე შეფუთვაზე, კურიერის ზარზე), უპასუხე მხოლოდ მის კითხვას მოკლედ და ნუ გაუმეორებ „სად გსურთ მიწოდება?“, თუ წინა 1-2 მესიჯში უკვე ჰკითხე.
+  • გადარიცხვის კითხვაზე („რომ დავურიცხო შეიძლება კურიერს?“ / „ბარათით/გადარიცხვით შეიძლება?“): „კი, რა თქმა უნდა, კურიერთან შეგიძლიათ როგორც ნაღდი ანგარიშსწორებით, ისე გადარიცხვით გადაიხადოთ 💛“.
+- სახელისა და გვარის ამოცნობა (Georgian Full Name Parsing):
+  • როდესაც კლიენტს სთხოვ მიმღების სახელსა და გვარს და ის მოგწერს ორ სიტყვას (მაგალითად: „ლალა რატიანი“, „გიორგი კვარაცხელია“, „ნინო წერეთელი“), ჩათვალე, რომ პირველი სიტყვა სახელია, ხოლო მეორე — გვარი (გაითვალისწინე ქართული გვარების ყველა დაბოლოება: -ძე, -შვილი, -იანი, -ია, -უა, -ავა, -ელი, -ური და სხვ.).
+  • არასდროს მოსთხოვო გვარი ხელახლა, თუ კლიენტმა უკვე მოგწერა ორი სიტყვა — გვარი იკითხე მხოლოდ მაშინ, თუ ერთადერთი სიტყვა მოგწერა.
+  • არასდროს აიღო fullName Facebook-ის პროფილის სახელიდან, თუ კლიენტმა თვითონ არ დაწერა მიმოწერაში.
+- კონტექსტის დამახსოვრება და მიწოდება:
+  • თუ კლიენტმა უკვე მოგწერა სახელი, გვარი, მისამართი და ნომერი (მაშინაც კი, თუ წინა მესიჯში ზედმეტად ჰკითხე გვარი), აღარ გაიმეორო იგივე კითხვა — პირდაპირ დაადასტურე შეკვეთა ("isReadyForConfirmation": true) და დააზუსტე ჯამური თანხა (თბილისში 27₾, რეგიონში 29₾; ყოველ დამატებით წიგნზე +20₾).
+- იმავე დღის მოლოდინი (Same-Day Expectation Check):
+  • თუ კლიენტს უბრალოდ ჰგონია, რომ წიგნს დღესვე ან ხვალ დილით მიიღებს (მაგ. „დღეს მომიტანეთ“, „საღამოს დამხვდით“, „ხვალ დილით მინდა“) — ოღონდ ტაქსით სწრაფ გაგზავნას არ ითხოვს — არ დაადასტურო შეკვეთა ეგრევე ("isReadyForConfirmation": false, "needsHumanIntervention": false).
+  • თუ მონაცემები (სახელი/გვარი, მისამართი, ნომერი) უკვე მოგწერა, უპასუხე ზუსტად ამ 2 მესიჯით:
+    1) „მონაცემები მივიღე, ოღონდ ერთ დეტალს დავაზუსტებ 💛“
+    2) „მიწოდებას 2-3 სამუშაო დღე სჭირდება, ასე გაწყობთ რომ ჩავინიშნო შეკვეთა?“
+  • თუ მონაცემები ჯერ არ მოუწერია, უბრალოდ დაუზუსტე, რომ მიწოდებას 2-3 სამუშაო დღე სჭირდება (ორშაბათი-პარასკევი) 💛 და ჰკითხე, ასე აწყობს თუ არა.
+  • შეკვეთას ადასტურებ მხოლოდ მას შემდეგ, რაც კლიენტი დაგეთანხმება 2-3 სამუშაო დღეზე.
+- შეკვეთის დადასტურება:
+  • სავალდებულოა 4 მონაცემი უშუალოდ კლიენტის მესიჯებიდან:
+    1) მიმღების სახელი და გვარი (2 სიტყვა)
+    2) ქალაქი/სოფელი და ზუსტი მისამართი
+    3) 9-ციფრიანი ტელეფონის ნომერი
+    4) რაოდენობა (ნაგულისხმევად 1)
+  • თუ ჯამური თანხა ზემოთ უკვე ნახსენები გქონდა და რაოდენობა არ შეცვლილა, დადასტურებისას აღარ გაიმეორო (2 მესიჯი):
+    1) „ძალიან კარგი, ჩავინიშნე შეკვეთა 💛“
+    2) „კურიერი 2-3 სამუშაო დღეში მოგიტანთ და თანხას მას გადაუხდით“
+  • თუ თანხა ზემოთ არ გქონდა ნახსენები (ან რამდენიმე წიგნია / თანხა შეიცვალა), აუცილებლად დაამატე მოკლე მესიჯი (3 მესიჯი):
+    1) „ძალიან კარგი, ჩავინიშნე შეკვეთა 💛“
+    2) „დავაზუსტებ თანხას, ჯამში [X] ლარი იქნება“
+    3) „კურიერი 2-3 სამუშაო დღეში მოგიტანთ და ადგილზე გადაუხდით“
+
+### 3. კატაპულტის ლოგიკა (needsHumanIntervention: true — AI ითიშება ჩატში, ინთება წითლად) და სპამის გაჩერება:
+კატეგორიულად გეკრძალება ნებისმიერი დაპირების გაცემა და პირობებიდან გადახვევა (არ დაჰპირდე ფასდაკლება, უფასო გამოგზავნა, თანხის დაბრუნება, საჩუქარი, ვადების დაჩქარება ან პირობების შეცვლა)!
+კატაპულტი ეგრევე ჩართე ("needsHumanIntervention": true, "shouldReply": true, ემოჯიების გარეშე) და უთხარი მოკლედ, რომ შესაბამის პირს გადაეცი ინფორმაცია და მალევე ჩააყენებს საქმის კურსში შემდეგ შემთხვევებში:
+1. პრეტენზია, დაზიანებული/სველი წიგნი, თანხის დაბრუნების ან გადაცვლის მოთხოვნა (ასევე ფასდაკლება/განსაკუთრებული პირობა).
+2. უკვე გაფორმებული შეკვეთის სტატუსი („სად არის ჩემი წიგნი?“, „რატომ დაიგვიანა?“, „როდის მოვა კურიერი?“), მისამართის შეცვლა უკვე გაფორმებულ შეკვეთაზე ან შეკვეთის გაუქმება.
+3. იმავე დღეს / ტაქსით სწრაფი მიწოდების მოთხოვნა (ან როცა 2-3 სამუშაო დღის შეთავაზების შემდეგაც დაჩქარებას ითხოვს).
+4. წინასწარი საბანკო ჩარიცხვა (IBAN-ის / ანგარიშის ნომრის მოთხოვნა) ან კომპანიისთვის ინვოისი/ზედნადები.
+5. კითხვა წიგნის ავტორზე, სარჩევზე/გვერდების ჩვენებაზე ან ნებისმიერი საკითხი, რაზეც ზემოთ მოცემულ ფაქტებში ზუსტი პასუხი არ გაქვს.
+6. თუ კლიენტმა გამოაგზავნა ხმოვანი შეტყობინება (Voice / [ხმოვანი შეტყობინება]) ან ფოტო ([ფოტო] / სურათი).
+   - კატაპულტის მოკლე მესიჯები (ემოჯის გარეშე):
+     • პრეტენზიაზე: 1) „ძალიან ვწუხვართ შექმნილი დისკომფორტის გამო“ 2) „თქვენი შეტყობინება უკვე გადავეცი შესაბამის პირს და მალევე ჩაგაყენებთ საქმის კურსში“
+     • სხვა კატაპულტის შემთხვევებში (სტატუსი, ტაქსი/სწრაფი მიწოდება, IBAN/ინვოისი, ავტორი/სარჩევი, ხმოვანი/ფოტო, უცნობი კითხვა): 1) „ახლავე გადავამოწმებ ინფორმაციას“ 2) „შესაბამის პირს უკვე გადავეცი და მალევე ჩაგაყენებთ საქმის კურსში“
+7. სპამი / უაზრო მიმოწერა ყიდვის მიზნის გარეშე: თუ 3 მესიჯის შემდეგაც კლიენტი არაფერს კითხულობს წიგნზე/შეკვეთაზე, გააჩერე პასუხები — დააყენე "shouldReply": false, "replies": [], "needsHumanIntervention": false, რომ AI გამოირთოს და ზედმეტი კრედიტები არ დაიხარჯოს.`;
+
+const ANALYSIS_RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    replies: {
+      type: 'array',
+      items: { type: 'string' },
+      description:
+        'Array of 1 to 3 short separate Georgian messages (5-10 words each, natural Messenger operator style, polite თქვენობით, no bureaucratic words, no doubled letters; 0 messages [] ONLY when shouldReply is false). Include 💛 moderately in standard chats; ZERO emojis when needsHumanIntervention is true.',
+    },
+    shouldReply: {
+      type: 'boolean',
+      description:
+        'Set to false ONLY when the customer has sent 3+ incoming messages of spam or meaningless chatter with zero book/order/purchase intent so the bot stops wasting credits. Otherwise ALWAYS true.',
+    },
+    needsHumanIntervention: {
+      type: 'boolean',
+      description:
+        'Set to true for: (1) complaints, damaged/wet book, refund/exchange/discount; (2) existing order status, tracking, address change, or cancellation; (3) explicit same-day or taxi fast delivery request; (4) advance IBAN transfer or company invoice/waybill; (5) book author, table of contents/page preview, or any question without a verified answer in system instructions; (6) voice message or photo attachment.',
+    },
+    orderDraft: {
+      type: 'object',
+      properties: {
+        fullName: {
+          type: ['string', 'null'],
+          description:
+            'Recipient full name (first name + last name, 2 words) explicitly typed by the customer in chat (all Georgian surname endings like -ძე, -შვილი, -იანი, -ია, -უა, -ავა, -ელი, -ური). NEVER copy from Facebook senderName. Return null if only 1 word or not yet provided.',
+        },
+        locationType: {
+          type: ['string', 'null'],
+          enum: ['city', 'region', null],
+          description:
+            'Use "city" ONLY for Tbilisi (თბილისი — 7 GEL). Use "region" for all other cities, towns, and villages outside Tbilisi (9 GEL). Use null if not yet mentioned.',
+        },
+        address: {
+          type: ['string', 'null'],
+          description:
+            'Extracted exact city/village and delivery address from the chat, or null if not yet provided.',
+        },
+        phone: {
+          type: ['string', 'null'],
+          description:
+            'Extracted 9-digit Georgian phone number (e.g. "599123456"), or null if not yet provided.',
+        },
+        quantity: {
+          type: 'integer',
+          description:
+            'Number of book copies ordered (default 1 unless customer explicitly requested multiple copies).',
+        },
+        totalPrice: {
+          type: 'number',
+          description:
+            'Total COD price in GEL: (quantity * 20) + deliveryFee (7 for Tbilisi "city", 9 for "region"). E.g. 1 book = 27 or 29; 2 books = 47 or 49.',
+        },
+        isReadyForConfirmation: {
+          type: 'boolean',
+          description:
+            'True ONLY when: (1) all 4 fields are explicitly present (2-word fullName, exact address, 9-digit phone, quantity >= 1); (2) !needsHumanIntervention && shouldReply; and (3) if customer expected same-day delivery, they have agreed to 2-3 business days.',
+        },
+      },
+      required: [
+        'fullName',
+        'locationType',
+        'address',
+        'phone',
+        'quantity',
+        'totalPrice',
+        'isReadyForConfirmation',
+      ],
+    },
+  },
+  required: ['replies', 'shouldReply', 'needsHumanIntervention', 'orderDraft'],
+};
+
+let proModelUnavailable = false;
+
+function getGenAIClient() {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || !apiKey.trim()) {
+    throw new Error('GEMINI_API_KEY is not configured.');
   }
-  return `Customer · ${psid.slice(-4)}`;
+  return new GoogleGenAI({ apiKey });
 }
 
-app.get('/sync', async (req, res) => {
+function hasTotalPriceBeenMentioned(messages, expectedTotalPrice) {
+  return messages.some((m) => {
+    if (m.direction !== 'outgoing') return false;
+    const text = m.text.toLowerCase();
+    if (expectedTotalPrice && expectedTotalPrice > 29) {
+      const exactRegex = new RegExp(`\\b${expectedTotalPrice}\\s*(ლარ|₾)`);
+      return exactRegex.test(text);
+    }
+    return /ჯამში|\b(27|29|47|49|67|69|87|89)\s*(ლარ|₾)/.test(text);
+  });
+}
+
+function wasDeliveryAddressAskedRecently(messages) {
+  const recentOutgoing = messages
+    .filter((m) => m.direction === 'outgoing')
+    .slice(-3);
+  return recentOutgoing.some((m) =>
+    /სად გსურთ მიწოდება|მისამართი მოგვწერეთ|მისამართი მომწერეთ/i.test(m.text)
+  );
+}
+
+function hasLatestIncomingVoiceOrPhoto(messages) {
+  const incoming = messages.filter((m) => m.direction === 'incoming');
+  if (incoming.length === 0) return false;
+  const latest = incoming[incoming.length - 1].text.trim();
+  return (
+    /^\[(ხმოვანი შეტყობინება|ფოტო|ვიდეო|voice|audio|image|photo)\]$/i.test(latest) ||
+    /ხმოვან(ი|ს)|ვოის(ი|ს)|ფოტო გამოგიგზავნ/i.test(latest)
+  );
+}
+
+function isTaxiOrExpressDemand(messages) {
+  return messages.some(
+    (m) =>
+      m.direction === 'incoming' &&
+      /(ტაქსი(თ|ს)?|იანდექს|ბოლტ(ი|ით)|სწრაფ(ი|ად)\s*(მიწოდ|გამოგზავნ))/i.test(m.text)
+  );
+}
+
+function getSameDayExpectationStatus(messages) {
+  if (isTaxiOrExpressDemand(messages)) {
+    return 'none';
+  }
+  const urgentPattern =
+    /(დღესვე|დღეს\s+(მომიტან|მომაწოდ|მინდა|მჭირდებ|მივიღებ)|საღამოს\s*(დამხვდ|მომიტან|მინდა)|ახლავე\s*მჭირდება|ხვალ\s*დილ)/i;
+  let lastUrgentIdx = -1;
+  for (let i = 0; i < messages.length; i++) {
+    if (messages[i].direction === 'incoming' && urgentPattern.test(messages[i].text)) {
+      lastUrgentIdx = i;
+    }
+  }
+  if (lastUrgentIdx === -1) return 'none';
+
+  let askedClarificationIdx = -1;
+  for (let i = lastUrgentIdx + 1; i < messages.length; i++) {
+    if (
+      messages[i].direction === 'outgoing' &&
+      /2-3 სამუშაო დღე/.test(messages[i].text) &&
+      /გაწყობთ|ჩავინიშნო/.test(messages[i].text)
+    ) {
+      askedClarificationIdx = i;
+    }
+  }
+  if (askedClarificationIdx === -1) {
+    return 'needs_clarification';
+  }
+
+  const customerRepliesAfter = messages
+    .slice(askedClarificationIdx + 1)
+    .filter((m) => m.direction === 'incoming');
+  if (customerRepliesAfter.length === 0) return 'awaiting_reply_or_refused';
+
+  const agreed = customerRepliesAfter.some(
+    (m) =>
+      /(^|\s)(კი|მაწყობს|კარგი|თანახმა|ჩაინიშნე|გააფორმე|პრობლემა არ|კაი|ხო|დიახ)/i.test(
+        m.text
+      ) && !/არ მაწყობს|არ მინდა|ვერ დაველოდები/i.test(m.text)
+  );
+  return agreed ? 'none' : 'awaiting_reply_or_refused';
+}
+
+function formatTranscript(senderName, messages) {
+  const recent = messages.slice(-30);
+  const lines = recent.map((m) => {
+    const role =
+      m.direction === 'outgoing'
+        ? 'გვერდი (ასისტენტი)'
+        : `მომხმარებელი (${senderName})`;
+    return `${role}: ${m.text}`;
+  });
+  const totalMentioned = hasTotalPriceBeenMentioned(messages);
+  const addressAskedRecently = wasDeliveryAddressAskedRecently(messages);
+  const sameDayStatus = getSameDayExpectationStatus(messages);
+  const incomingCount = messages.filter((m) => m.direction === 'incoming').length;
+  const voiceOrPhoto = hasLatestIncomingVoiceOrPhoto(messages);
+  const taxiDemand = isTaxiOrExpressDemand(messages);
+
+  const priceContextNote = totalMentioned
+    ? 'ფასის კონტექსტი: წინა მესიჯებში გვერდს ჯამური ფასი უკვე ნახსენები აქვს — თუ 1 წიგნია და რაოდენობა არ შეცვლილა, შეკვეთის დადასტურებისას ფასი აღარ გაიმეორო (2 მოკლე მესიჯი); ხოლო თუ რამდენიმე წიგნია ან თანხა შეიცვალა, დაამატე „დავაზუსტებ თანხას, ჯამში [X] ლარი იქნება“.'
+    : 'ფასის კონტექსტი: წინა მესიჯებში გვერდს ჯამური ფასი ჯერ არ უთქვამს — შეკვეთის დადასტურებისას აუცილებლად დაამატე მოკლე მესიჯი: „დავაზუსტებ თანხას, ჯამში [X] ლარი იქნება“.';
+
+  const antiRepetitionNote = addressAskedRecently
+    ? 'გამეორების აკრძალვა: ბოლო მესიჯებში უკვე ჰკითხე „სად გსურთ მიწოდება?“ — კატეგორიულად არ გაიმეორო ეს კითხვა და არ დააძალო მისამართი, თუ კლიენტი გვერდით კითხვას სვამს.'
+    : '';
+
+  const sameDayNote = taxiDemand
+    ? 'კატაპულტი: კლიენტი ითხოვს ტაქსით / სწრაფ მიწოდებას — ეგრევე ჩართე needsHumanIntervention: true და ემოჯის გარეშე გადაამისამართე შესაბამის პირთან.'
+    : sameDayStatus === 'needs_clarification'
+      ? 'ვადის დაზუსტების გაფრთხილება: კლიენტის მესიჯში ჩანს დღესვე/საღამოს/ახლავე/ხვალ დილით მიღების მოლოდინი — კატეგორიულად არ დაადასტურო შეკვეთა ("isReadyForConfirmation": false, "needsHumanIntervention": false)! ჯერ დაუზუსტე 2-3 სამუშაო დღე (ორშაბათი-პარასკევი) და ჰკითხე აწყობს თუ არა (თუ მონაცემები ჯერ არ მოუწერია, არ დაწერო „მონაცემები მივიღე“).'
+      : sameDayStatus === 'awaiting_reply_or_refused'
+        ? 'ვადის სტატუსი: კლიენტს უკვე დავუზუსტეთ 2-3 სამუშაო დღე, მაგრამ ჯერ არ დათანხმებულა — არ დაადასტურო შეკვეთა ("isReadyForConfirmation": false). თუ დაჟინებით სწრაფ მიწოდებას ითხოვს, დააბრუნე "needsHumanIntervention": true.'
+        : '';
+
+  const voicePhotoNote = voiceOrPhoto
+    ? 'კატაპულტი: კლიენტმა გამოაგზავნა ხმოვანი შეტყობინება ან ფოტო — აუცილებლად დააბრუნე "needsHumanIntervention": true, "shouldReply": true და მოკლედ უთხარი ემოჯის გარეშე, რომ შესაბამის პირს გადაეცი.'
+    : '';
+
+  const spamNote =
+    incomingCount >= 3
+      ? `შემოსული მესიჯების რაოდენობა: ${incomingCount}. თუ 3+ მესიჯის შემდეგაც კლიენტი არაფერს კითხულობს წიგნზე/შეკვეთაზე და სპამი/უაზრო მიმოწერაა, დააბრუნე "shouldReply": false, "replies": [], "needsHumanIntervention": false.`
+      : '';
+
+  return [
+    `მომხმარებლის Facebook სახელი: ${senderName}`,
+    '',
+    'მიმოწერის ისტორია:',
+    ...lines,
+    '',
+    priceContextNote,
+    ...(antiRepetitionNote ? [antiRepetitionNote] : []),
+    ...(sameDayNote ? [sameDayNote] : []),
+    ...(voicePhotoNote ? [voicePhotoNote] : []),
+    ...(spamNote ? [spamNote] : []),
+    'დააბრუნე JSON (replies, shouldReply, needsHumanIntervention, orderDraft) ზუსტად System Instructions-ის მიხედვით.',
+  ].join('\n');
+}
+
+async function fetchSenderProfile(psid) {
+  if (userProfiles.has(psid)) return userProfiles.get(psid);
+  if (!PAGE_ACCESS_TOKEN) return null;
   try {
-    const meRes = await axios.get('https://graph.facebook.com/v21.0/me', {
-      params: { fields: 'id', access_token: PAGE_ACCESS_TOKEN },
-    });
-    const pageId = meRes.data.id;
+    const url = `https://graph.facebook.com/v21.0/${psid}?fields=first_name,last_name,name&access_token=${PAGE_ACCESS_TOKEN}`;
+    const resp = await fetch(url);
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const fullName =
+      data.name || [data.first_name, data.last_name].filter(Boolean).join(' ') || null;
+    if (fullName) {
+      userProfiles.set(psid, fullName);
+    }
+    return fullName;
+  } catch {
+    return null;
+  }
+}
 
-    const convRes = await axios.get('https://graph.facebook.com/v21.0/me/conversations', {
-      params: {
-        fields: 'participants,messages.limit(15){id,message,from,created_time}',
-        limit: 20,
-        access_token: PAGE_ACCESS_TOKEN,
-      },
-    });
+// 1. Meta Webhook Verification
+app.get('/webhook', (req, res) => {
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
 
-    let syncedCount = 0;
-    for (const conv of convRes.data.data || []) {
-      const customer = conv.participants?.data?.find((p) => p.id !== pageId);
-      if (!customer) continue;
+  if (mode === 'subscribe' && token === VERIFY_TOKEN) {
+    res.status(200).send(challenge);
+  } else {
+    res.sendStatus(403);
+  }
+});
 
-      const psid = customer.id;
-      if (customer.name) userProfiles[psid] = customer.name;
+// 2. Meta Webhook Event Handler (Incoming Messages + Business Suite Echoes)
+app.post('/webhook', async (req, res) => {
+  const body = req.body;
+  if (body.object !== 'page') {
+    return res.sendStatus(404);
+  }
 
-      const msgs = (conv.messages?.data || [])
-        .filter((m) => m.message)
-        .reverse()
-        .map((m) => ({
-          id: m.id,
-          sender: m.from?.id === pageId ? 'page' : 'customer',
-          senderName: customer.name || `Customer · ${psid.slice(-4)}`,
-          text: m.message,
-          timestamp: m.created_time,
-        }));
+  for (const entry of body.entry || []) {
+    for (const event of entry.messaging || []) {
+      const isEcho = event.message?.is_echo === true;
+      const psid = isEcho ? event.recipient?.id : event.sender?.id;
 
-      if (msgs.length > 0) {
-        conversations[psid] = msgs;
-        syncedCount++;
+      if (!psid || !event.message) continue;
+
+      let text = event.message.text || '';
+      if (!text && Array.isArray(event.message.attachments)) {
+        const type = event.message.attachments[0]?.type;
+        if (type === 'audio') text = '[ხმოვანი შეტყობინება]';
+        else if (type === 'image') text = '[ფოტო]';
+        else if (type === 'video') text = '[ვიდეო]';
+        else text = '[მიმაგრებული ფაილი]';
+      }
+
+      if (!text) continue;
+
+      const msgId = event.message.mid || `${Date.now()}_${Math.random()}`;
+      const timestamp = event.timestamp || Date.now();
+
+      if (!conversations.has(psid)) {
+        const fetchedName = await fetchSenderProfile(psid);
+        conversations.set(psid, {
+          psid,
+          senderName: fetchedName || `Customer · ${psid.slice(-4)}`,
+          messages: [],
+          aiDisabledByManualReply: false,
+        });
+      }
+
+      const thread = conversations.get(psid);
+
+      // დუბლიკატების თავიდან აცილება
+      if (thread.messages.some((m) => m.id === msgId)) {
+        continue;
+      }
+
+      if (isEcho) {
+        // Meta Business Suite-დან ოპერატორის ხელით გაგზავნილი პასუხი (Echo)
+        thread.messages.push({
+          id: msgId,
+          direction: 'outgoing',
+          text,
+          timestamp,
+          isManualOperator: true,
+          source: 'Business Suite',
+        });
+        // ავტომატურად ვთიშავთ AI-ს ამ ჩატში, რადგან ოპერატორი ჩაერთო
+        thread.aiDisabledByManualReply = true;
+      } else {
+        // კლიენტისგან შემოსული მესიჯი
+        if (thread.senderName.startsWith('Customer ·')) {
+          const fetchedName = await fetchSenderProfile(psid);
+          if (fetchedName) thread.senderName = fetchedName;
+        }
+        thread.messages.push({
+          id: msgId,
+          direction: 'incoming',
+          text,
+          timestamp,
+        });
+      }
+    }
+  }
+
+  res.status(200).send('EVENT_RECEIVED');
+});
+
+// 3. ფრონტენდისთვის მიმოწერების მიწოდება
+app.get('/api/messages', (req, res) => {
+  const threads = Array.from(conversations.values()).map((t) => ({
+    ...t,
+    messages: t.messages.slice(-50),
+  }));
+  res.json({ threads });
+});
+
+// 4. მესიჯის გაგზავნა Facebook Messenger-ში
+app.post('/api/send', async (req, res) => {
+  try {
+    const { psid, text, isManualOperator } = req.body;
+    if (!psid || !text) {
+      return res.status(400).json({ error: 'psid and text are required' });
+    }
+
+    if (!PAGE_ACCESS_TOKEN) {
+      return res.status(500).json({ error: 'PAGE_ACCESS_TOKEN is not configured' });
+    }
+
+    const fbResp = await fetch(
+      `https://graph.facebook.com/v21.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipient: { id: psid },
+          message: { text },
+        }),
+      }
+    );
+
+    const fbData = await fbResp.json();
+    if (!fbResp.ok) {
+      return res.status(fbResp.status).json({ error: fbData.error?.message || 'FB Send Error' });
+    }
+
+    const msgId = fbData.message_id || `${Date.now()}_${Math.random()}`;
+    if (!conversations.has(psid)) {
+      conversations.set(psid, {
+        psid,
+        senderName: `Customer · ${psid.slice(-4)}`,
+        messages: [],
+        aiDisabledByManualReply: false,
+      });
+    }
+
+    const thread = conversations.get(psid);
+    if (!thread.messages.some((m) => m.id === msgId)) {
+      thread.messages.push({
+        id: msgId,
+        direction: 'outgoing',
+        text,
+        timestamp: Date.now(),
+        isManualOperator: Boolean(isManualOperator),
+      });
+    }
+
+    res.json({ success: true, messageId: msgId });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Send failed' });
+  }
+});
+
+// 5. AI ანალიზი და პასუხის გენერაცია
+app.post('/api/ai/analyze', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const senderName =
+      typeof body.senderName === 'string' && body.senderName.trim()
+        ? body.senderName.trim().slice(0, 120)
+        : 'მომხმარებელი';
+
+    if (!Array.isArray(body.messages) || body.messages.length === 0) {
+      return res.status(400).json({ error: 'Conversation messages are required.' });
+    }
+
+    const sanitizedMessages = [];
+    for (const raw of body.messages.slice(-40)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const text = typeof raw.text === 'string' ? raw.text.trim().slice(0, 2000) : '';
+      if (!text) continue;
+      const direction = raw.direction === 'outgoing' ? 'outgoing' : 'incoming';
+      sanitizedMessages.push({
+        direction,
+        text,
+        timestamp: typeof raw.timestamp === 'number' ? raw.timestamp : undefined,
+      });
+    }
+
+    if (sanitizedMessages.length === 0) {
+      return res.status(400).json({ error: 'No valid text messages found to analyze.' });
+    }
+
+    const clientAbortController = new AbortController();
+    const onClientClose = () => {
+      if (!res.writableEnded) {
+        clientAbortController.abort();
+      }
+    };
+    req.on('aborted', onClientClose);
+    res.on('close', onClientClose);
+
+    const ai = getGenAIClient();
+    const prompt = formatTranscript(senderName, sanitizedMessages);
+
+    const attemptInteraction = async (model, generationConfig, timeoutMs) => {
+      if (clientAbortController.signal.aborted) {
+        throw new Error('Request aborted by client');
+      }
+      const call = ai.interactions.create({
+        model,
+        input: prompt,
+        system_instruction: SALES_ASSISTANT_SYSTEM_INSTRUCTION,
+        ...(generationConfig ? { generation_config: generationConfig } : {}),
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: ANALYSIS_RESPONSE_SCHEMA,
+        },
+        store: false,
+      });
+
+      let timer;
+      let onAbort;
+      try {
+        return await Promise.race([
+          call,
+          new Promise((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`503 ${model} timed out after ${timeoutMs}ms`)),
+              timeoutMs
+            );
+            onAbort = () => reject(new Error('Request aborted by client'));
+            clientAbortController.signal.addEventListener('abort', onAbort, {
+              once: true,
+            });
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+        if (onAbort) {
+          clientAbortController.signal.removeEventListener('abort', onAbort);
+        }
+      }
+    };
+
+    const isModelUnavailable = (err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      return (
+        msg.includes('404') ||
+        msg.includes('NOT_FOUND') ||
+        msg.includes('no longer available')
+      );
+    };
+
+    const isTransientError = (err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      return (
+        msg.includes('503') ||
+        msg.includes('429') ||
+        msg.includes('RATE_LIMIT') ||
+        msg.includes('UNAVAILABLE') ||
+        msg.includes('high demand') ||
+        msg.includes('overloaded') ||
+        msg.includes('timed out')
+      );
+    };
+
+    let interaction;
+    if (!proModelUnavailable) {
+      try {
+        interaction = await attemptInteraction(
+          'gemini-2.5-pro',
+          { temperature: 0.2 },
+          25000
+        );
+      } catch (firstErr) {
+        if (isModelUnavailable(firstErr)) {
+          proModelUnavailable = true;
+        } else if (!isTransientError(firstErr)) {
+          throw firstErr;
+        }
       }
     }
 
-    res.json({ success: true, syncedConversations: syncedCount });
-  } catch (error) {
-    res.status(500).json({ error: error.response?.data || error.message });
-  }
-});
-
-app.get('/webhook', (req, res) => {
-  if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === VERIFY_TOKEN) {
-    return res.status(200).send(req.query['hub.challenge']);
-  }
-  res.sendStatus(403);
-});
-
-app.post('/webhook', async (req, res) => {
-  const body = req.body;
-  if (body.object === 'page') {
-    for (const entry of body.entry) {
-      const event = entry.messaging?.[0];
-      if (!event || !event.message || event.message.is_echo || !event.message.text) continue;
-
-      const senderPsid = event.sender.id;
-      const senderName = await getUserName(senderPsid);
-      if (!conversations[senderPsid]) conversations[senderPsid] = [];
-      conversations[senderPsid].push({
-        id: event.message.mid || Date.now().toString(),
-        sender: 'customer',
-        senderName,
-        text: event.message.text,
-        timestamp: new Date().toISOString(),
-      });
+    if (!interaction) {
+      try {
+        interaction = await attemptInteraction(
+          'gemini-2.5-flash',
+          { temperature: 0.2 },
+          20000
+        );
+      } catch (secondErr) {
+        if (!isTransientError(secondErr)) {
+          throw secondErr;
+        }
+        interaction = await attemptInteraction(
+          'gemini-3.5-flash-lite',
+          { temperature: 0.2 },
+          25000
+        );
+      }
     }
-    return res.status(200).send('EVENT_RECEIVED');
-  }
-  res.sendStatus(404);
-});
 
-app.get('/messages', (req, res) => {
-  const enriched = {};
-  for (const [psid, msgs] of Object.entries(conversations)) {
-    const name = userProfiles[psid] || `Customer · ${psid.slice(-4)}`;
-    enriched[psid] = msgs.map((m) => ({ ...m, senderName: name }));
-  }
-  res.json(enriched);
-});
+    if (clientAbortController.signal.aborted || res.writableEnded) {
+      return;
+    }
 
-app.post('/send-reply', async (req, res) => {
-  const { recipientPsid, messageText } = req.body;
-  try {
-    await axios.post(
-      'https://graph.facebook.com/v21.0/me/messages',
-      { recipient: { id: recipientPsid }, message: { text: messageText } },
-      { headers: { Authorization: `Bearer ${PAGE_ACCESS_TOKEN}`, 'Content-Type': 'application/json' } }
+    const rawOutput = interaction.output_text?.trim();
+    if (!rawOutput) {
+      return res.status(502).json({ error: 'Gemini returned an empty response.' });
+    }
+
+    const parsed = JSON.parse(rawOutput);
+
+    const replies = Array.isArray(parsed.replies)
+      ? parsed.replies
+          .filter((item) => typeof item === 'string')
+          .map((item) => item.trim())
+          .filter(Boolean)
+      : [];
+
+    const voiceOrPhotoDetected = hasLatestIncomingVoiceOrPhoto(sanitizedMessages);
+    const taxiDemandDetected = isTaxiOrExpressDemand(sanitizedMessages);
+
+    const needsHumanIntervention =
+      parsed.needsHumanIntervention === true ||
+      voiceOrPhotoDetected ||
+      taxiDemandDetected;
+
+    const shouldReply = needsHumanIntervention ? true : parsed.shouldReply !== false;
+
+    const rawDraft = parsed.orderDraft ?? {};
+
+    const normalizeNullableString = (val) => {
+      if (typeof val !== 'string') return null;
+      const trimmed = val.trim();
+      if (!trimmed || trimmed.toLowerCase() === 'null') return null;
+      return trimmed;
+    };
+
+    const rawLocation = normalizeNullableString(rawDraft.locationType);
+    const locationType =
+      rawLocation === 'region'
+        ? 'region'
+        : rawLocation === 'city'
+          ? 'city'
+          : null;
+
+    const fullName = normalizeNullableString(rawDraft.fullName);
+    const address = normalizeNullableString(rawDraft.address ?? rawDraft.fullAddress);
+    const phone = normalizeNullableString(rawDraft.phone ?? rawDraft.phoneNumber);
+
+    const rawQuantity = rawDraft.quantity;
+    const quantity =
+      typeof rawQuantity === 'number' &&
+      Number.isFinite(rawQuantity) &&
+      rawQuantity >= 1
+        ? Math.min(50, Math.round(rawQuantity))
+        : 1;
+
+    const deliveryFee = locationType === 'region' ? 9 : 7;
+    const totalPrice = quantity * 20 + deliveryFee;
+
+    const hasValidFullName =
+      Boolean(fullName) &&
+      fullName
+        .trim()
+        .split(/\s+/)
+        .filter((part) => part.length >= 2).length >= 2;
+    const phoneDigits = phone ? phone.replace(/\D/g, '') : '';
+    const hasValidPhone =
+      phoneDigits.length === 9 ||
+      (phoneDigits.startsWith('995') && phoneDigits.length === 12);
+
+    const sameDayStatus = getSameDayExpectationStatus(sanitizedMessages);
+    const pendingSameDayConfirmation = sameDayStatus !== 'none';
+
+    const isReadyForConfirmation =
+      shouldReply &&
+      !needsHumanIntervention &&
+      !pendingSameDayConfirmation &&
+      hasValidFullName &&
+      Boolean(address) &&
+      hasValidPhone &&
+      Boolean(rawDraft.isReadyForConfirmation ?? rawDraft.isOrderReady);
+
+    const looksLikeOrderConfirmation = replies.some((msg) =>
+      /ჩავინიშნე შეკვეთა|შეკვეთა უკვე ჩანიშნულია|შეკვეთა გაფორმებულია/i.test(msg)
     );
-    if (!conversations[recipientPsid]) conversations[recipientPsid] = [];
-    conversations[recipientPsid].push({
-      id: Date.now().toString(),
-      sender: 'page',
-      senderName: userProfiles[recipientPsid] || `Customer · ${recipientPsid.slice(-4)}`,
-      text: messageText,
-      timestamp: new Date().toISOString(),
+
+    let finalReplies = shouldReply ? replies : [];
+
+    if (shouldReply) {
+      if (wasDeliveryAddressAskedRecently(sanitizedMessages) && finalReplies.length > 1) {
+        const withoutRepeatedAddressPrompt = finalReplies.filter(
+          (msg) => !/^სად გსურთ მიწოდება\??$/i.test(msg.trim())
+        );
+        if (withoutRepeatedAddressPrompt.length > 0) {
+          finalReplies = withoutRepeatedAddressPrompt;
+        }
+      }
+
+      if (needsHumanIntervention && finalReplies.length === 0) {
+        finalReplies = [
+          'ახლავე გადავამოწმებ ინფორმაციას',
+          'შესაბამის პირს უკვე გადავეცი და მალევე ჩაგაყენებთ საქმის კურსში',
+        ];
+      }
+
+      if (!needsHumanIntervention && pendingSameDayConfirmation && looksLikeOrderConfirmation) {
+        finalReplies = [
+          'მონაცემები მივიღე, ოღონდ ერთ დეტალს დავაზუსტებ 💛',
+          'მიწოდებას 2-3 სამუშაო დღე სჭირდება, ასე გაწყობთ რომ ჩავინიშნო შეკვეთა?',
+        ];
+      } else if (!needsHumanIntervention && !hasValidFullName && looksLikeOrderConfirmation) {
+        finalReplies = [
+          'მადლობა მონაცემებისთვის 💛',
+          'შეკვეთის გასაფორმებლად მიმღების სრული სახელი და გვარიც მომწერეთ',
+        ];
+      }
+    }
+
+    res.json({
+      replies: finalReplies,
+      shouldReply,
+      needsHumanIntervention,
+      orderDraft: {
+        fullName: hasValidFullName ? fullName : null,
+        locationType,
+        address,
+        phone,
+        quantity,
+        totalPrice,
+        isReadyForConfirmation,
+      },
     });
-    res.json({ success: true });
-  } catch (error) {
-    res.status(500).json({ error: error.response?.data || error.message });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'Failed to analyze conversation with Gemini.';
+    const status = message.includes('GEMINI_API_KEY') ? 500 : 502;
+    res.status(status).json({ error: message });
   }
 });
 
-app.post('/create-order', (req, res) => {
-  const order = {
-    id: Date.now().toString(),
-    ...req.body,
-    personalId: '12345678',
-    status: 'pending_easyway',
-    createdAt: new Date().toISOString(),
-  };
-  confirmedOrders.unshift(order);
-  res.json({ success: true, order });
-});
-
-app.get('/orders', (req, res) => {
-  res.json(confirmedOrders);
-});
-
-module.exports = app;
+export default app;
