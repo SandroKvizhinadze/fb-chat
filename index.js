@@ -502,9 +502,6 @@ app.post('/webhook', async (req, res) => {
         convo.updatedAt = Date.now();
 
         if (isEcho) {
-          if (!event.message.app_id) {
-            convo.aiEnabled = false;
-          }
           await saveState(state);
           continue;
         }
@@ -626,18 +623,61 @@ app.post(['/send-reply', '/api/send'], async (req, res) => {
 
 app.post(['/toggle-ai', '/api/catapult'], async (req, res) => {
   try {
-    const { psid, senderId, enabled, active } = req.body;
-    const targetId = psid || senderId;
+    const body = req.body || {};
+    const targetId = body.psid || body.senderId || body.id;
     const state = await getState();
+
+    let nextEnabled;
+    if (body.enabled !== undefined) nextEnabled = Boolean(body.enabled);
+    else if (body.aiEnabled !== undefined) nextEnabled = Boolean(body.aiEnabled);
+    else if (body.active !== undefined) nextEnabled = !Boolean(body.active);
+
     if (targetId && state.conversations[targetId]) {
-      state.conversations[targetId].aiEnabled = enabled !== undefined ? Boolean(enabled) : !active;
-      if (state.conversations[targetId].aiEnabled) {
+      const convoEnable = nextEnabled !== undefined ? nextEnabled : !state.conversations[targetId].aiEnabled;
+      state.conversations[targetId].aiEnabled = convoEnable;
+      if (convoEnable) {
         state.conversations[targetId].needsHumanIntervention = false;
       }
-    } else if (!targetId && enabled !== undefined) {
-      state.globalAiEnabled = Boolean(enabled);
+    } else if (!targetId && nextEnabled !== undefined) {
+      state.globalAiEnabled = nextEnabled;
     }
+
     await saveState(state);
+    res.json({
+      success: true,
+      aiEnabled: targetId ? state.conversations[targetId]?.aiEnabled : state.globalAiEnabled,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post(['/mark-read', '/api/mark-read'], async (req, res) => {
+  try {
+    const targetId = req.body?.psid || req.body?.senderId;
+    const unread = req.body?.unread !== undefined ? Boolean(req.body.unread) : false;
+    const state = await getState();
+    if (targetId && state.conversations[targetId]) {
+      state.conversations[targetId].unread = unread;
+      await saveState(state);
+    }
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post(['/clear-chat', '/api/clear-chat'], async (req, res) => {
+  try {
+    const targetId = req.body?.psid || req.body?.senderId;
+    const state = await getState();
+    if (targetId && state.conversations[targetId]) {
+      state.conversations[targetId].messages = [];
+      state.conversations[targetId].orderDraft = null;
+      state.conversations[targetId].aiEnabled = true;
+      state.conversations[targetId].needsHumanIntervention = false;
+      await saveState(state);
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
