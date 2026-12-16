@@ -139,7 +139,6 @@ const ANALYSIS_RESPONSE_SCHEMA = {
   required: ['replies', 'shouldReply', 'needsHumanIntervention', 'orderDraft']
 };
 
-// Deterministic fallback: combines first & last name sent across separate messages after bot asks for name
 function extractSplitFullName(messages) {
   let askedNameIdx = -1;
   for (let i = 0; i < messages.length; i++) {
@@ -332,9 +331,9 @@ async function runSalesAssistant(senderName, sanitizedMessages) {
 
   let response;
   try {
-    response = await attemptGenerate('gemini-2.5-flash', 12000);
+    response = await attemptGenerate('gemini-2.5-flash', 10000);
   } catch {
-    response = await attemptGenerate('gemini-2.5-flash-lite', 12000);
+    response = await attemptGenerate('gemini-2.5-flash-lite', 10000);
   }
 
   const parsed = JSON.parse(response.text.trim());
@@ -362,7 +361,6 @@ async function runSalesAssistant(senderName, sanitizedMessages) {
   const address = normalizeNullableString(rawDraft.address ?? rawDraft.fullAddress);
   const phone = normalizeNullableString(rawDraft.phone ?? rawDraft.phoneNumber);
 
-  // Fallback to combined split full name if AI returned only 1 word or null
   const splitName = extractSplitFullName(sanitizedMessages);
   if ((!fullName || fullName.trim().split(/\s+/).length < 2) && splitName) {
     fullName = splitName;
@@ -423,7 +421,6 @@ async function runSalesAssistant(senderName, sanitizedMessages) {
         'შეკვეთის გასაფორმებლად მიმღების სრული სახელი და გვარიც მომწერეთ',
       ];
     } else if (isReadyForConfirmation && !looksLikeOrderConfirmation) {
-      // Ensure clear confirmation if all 4 fields are ready
       finalReplies = [
         'ძალიან კარგი, ჩავინიშნე შეკვეთა 💛',
         'კურიერი 2-3 სამუშაო დღეში მოგიტანთ და თანხას ადგილზე გადაუხდით',
@@ -491,12 +488,11 @@ async function sendMessengerText(recipientId, text) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Full humanoid typing speed (enabled by 60s maxDuration in vercel.json)
-function calculateHumanDelay(text) {
+function calculateHumanDelay(text, replyCount) {
   const charCount = (text || '').trim().length;
-  const baseReaction = 800 + Math.floor(Math.random() * 500);
-  const typingTime = charCount * 75;
-  return Math.min(4500, Math.max(1300, baseReaction + typingTime));
+  const maxPerMsg = replyCount >= 3 ? 1700 : 2300;
+  const raw = 650 + charCount * 35 + Math.floor(Math.random() * 250);
+  return Math.min(maxPerMsg, Math.max(950, raw));
 }
 
 app.get('/', (req, res) => res.send('Bot server is running.'));
@@ -596,10 +592,11 @@ app.post('/webhook', async (req, res) => {
         }
 
         if (analysis.shouldReply) {
-          for (let i = 0; i < analysis.replies.length; i++) {
+          const count = analysis.replies.length;
+          for (let i = 0; i < count; i++) {
             const replyText = analysis.replies[i];
             await sendTypingIndicator(customerPsid);
-            await sleep(calculateHumanDelay(replyText));
+            await sleep(calculateHumanDelay(replyText, count));
             await sendMessengerText(customerPsid, replyText);
             convo.messages.push({
               id: `bot_${Date.now()}_${Math.random()}`,
