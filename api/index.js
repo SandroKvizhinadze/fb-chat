@@ -12,6 +12,7 @@ const PAGE_ACCESS_TOKEN = process.env.PAGE_ACCESS_TOKEN;
 const conversations = {};
 const userProfiles = {};
 const confirmedOrders = [];
+const webhookLogs = []; // ბოლო 20 შემოსული Webhook ივენთის სანახავად
 
 const privacyHtml = `<!DOCTYPE html>
 <html lang="ka">
@@ -26,6 +27,15 @@ const privacyHtml = `<!DOCTYPE html>
 
 app.get('/', (req, res) => res.status(200).send(privacyHtml));
 app.get('/privacy', (req, res) => res.status(200).send(privacyHtml));
+
+// დიაგნოსტიკის გვერდი — გვაჩვენებს ზუსტად რა მოვიდა Meta-დან
+app.get('/debug-webhook', (req, res) => {
+  res.json({
+    totalConversations: Object.keys(conversations).length,
+    lastWebhooks: webhookLogs,
+    conversations,
+  });
+});
 
 async function getUserName(psid) {
   if (userProfiles[psid]) return userProfiles[psid];
@@ -67,16 +77,24 @@ app.get('/sync', async (req, res) => {
       const psid = customer.id;
       if (customer.name) userProfiles[psid] = customer.name;
 
+      const existing = conversations[psid] || [];
+      const existingById = new Map(existing.map((m) => [m.id, m]));
+
       const msgs = (conv.messages?.data || [])
         .filter((m) => m.message)
         .reverse()
-        .map((m) => ({
-          id: m.id,
-          sender: m.from?.id === pageId ? 'page' : 'customer',
-          senderName: customer.name || `Customer · ${psid.slice(-4)}`,
-          text: m.message,
-          timestamp: m.created_time,
-        }));
+        .map((m) => {
+          const prev = existingById.get(m.id);
+          const isPage = m.from?.id === pageId;
+          return {
+            id: m.id,
+            sender: isPage ? 'page' : 'customer',
+            senderName: customer.name || `Customer · ${psid.slice(-4)}`,
+            text: m.message,
+            timestamp: m.created_time,
+            ...(prev?.isManualOperator ? { isManualOperator: true, source: prev.source } : {}),
+          };
+        });
 
       if (msgs.length > 0) {
         conversations[psid] = msgs;
@@ -99,12 +117,22 @@ app.get('/webhook', (req, res) => {
 
 app.post('/webhook', async (req, res) => {
   const body = req.body;
+
+  // ვინახავთ შემოსულ ივენთს შესამოწმებლად
+  webhookLogs.unshift({
+    time: new Date().toISOString(),
+    object: body.object,
+    entries: body.entry,
+  });
+  if (webhookLogs.length > 20) webhookLogs.pop();
+
   if (body.object === 'page') {
     for (const entry of body.entry || []) {
-      for (const event of entry.messaging || []) {
+      const events = entry.messaging || entry.standby || [];
+      for (const event of events) {
         if (!event || !event.message) continue;
 
-        const isEcho = event.message.is_echo === true;
+        const isEcho = Boolean(event.message.is_echo);
         const targetPsid = isEcho ? event.recipient?.id : event.sender?.id;
         if (!targetPsid) continue;
 
@@ -123,7 +151,6 @@ app.post('/webhook', async (req, res) => {
 
         if (!conversations[targetPsid]) conversations[targetPsid] = [];
 
-        // დუბლიკატის თავიდან აცილება (თუ უკვე შეინახა /send-reply-დან)
         if (conversations[targetPsid].some((m) => m.id === msgId)) continue;
 
         if (isEcho) {
