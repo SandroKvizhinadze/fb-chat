@@ -408,16 +408,29 @@ async function runSalesAssistant(senderName, sanitizedMessages) {
   };
 
   let response;
-  const modelsToTry = ['gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-3-flash-preview'];
-  for (let i = 0; i < modelsToTry.length; i++) {
+  const attempts = [
+    { model: 'gemini-2.5-flash', timeout: 10000, waitAfter: 2000 },
+    { model: 'gemini-2.5-flash', timeout: 10000, waitAfter: 4000 },
+    { model: 'gemini-2.5-flash', timeout: 10000, waitAfter: 1500 },
+    { model: 'gemini-2.5-pro', timeout: 12000, waitAfter: 0 },
+  ];
+
+  let lastError;
+  for (let i = 0; i < attempts.length; i++) {
+    const { model, timeout, waitAfter } = attempts[i];
     try {
-      response = await attemptGenerate(modelsToTry[i], 14000);
+      response = await attemptGenerate(model, timeout);
       if (response) break;
     } catch (err) {
-      if (i === modelsToTry.length - 1) throw err;
-      await sleep(900);
+      lastError = err;
+      const status = err?.status || err?.code || 'unknown';
+      console.warn(`Attempt ${i + 1} (${model}) failed [${status}]:`, err?.message || err);
+      if (i < attempts.length - 1 && status !== 404 && waitAfter > 0) {
+        await sleep(waitAfter);
+      }
     }
   }
+  if (!response) throw lastError;
 
   const parsed = JSON.parse(response.text.trim());
   const replies = Array.isArray(parsed.replies)
