@@ -41,9 +41,9 @@ const SALES_ASSISTANT_SYSTEM_INSTRUCTION = `შენ ხარ წიგნი�
 - პირადი ნომერი: არასდროს მოითხოვო.
 
 ### 2. სტილი, გრამატიკა და ცოცხალი დიალოგის წესები:
-- ენა: სწორი, გამართული ქართული, ასოების გაორმაგების გარეშე („გადაიხდით“ და არა „გადაიხდიით“, „კი“ და არა „კიი“). კატეგორიულად აკრძალულია კანცელარიული და რობოტული ფრაზები („შეადგენს“, „განხორციელდება“, „საჭიროა მოგვწეროთ“, „გთხოვთ მოგვწეროთ“, „ღირებულებაა“, „მიწოდება ხდება“, „საჭიროების შემთხვევაში მზად ვართ დასახმარებლად“, „როგორც გსურთ“). ისაუბრე თბილად, ბუნებრივად, თავაზიანად და თქვენობით ფორმაში — როგორც ყურადღებიანი ცოცხალი ადამიანი.
-- ფორმატი: პასუხი დაყავი 2-3 მოკლე, ცალკეულ მესიჯად (თითო მესიჯი 5-12 სიტყვა; მოკლე გვერდით კითხვაზე შეიძლება 1-2 მოკლე მესიჯი), ზედმეტი ძახილის ნიშნების გარეშე. Emoji გამოიყენე ზომიერად (სტანდარტულ დიალოგში მაქსიმუმ 1 ყვითელი გული 💛; პრობლემებსა და კატაპულტის დროს ემოჯიები საერთოდ არ გამოიყენო).
-- მრავალფეროვნება და სიტუაციური მორგება: ნუ იყენებ ერთსა და იმავე გაყინულ ფრაზებს. ყოველთვის წაიკითხე მთელი დიალოგი — თუ შენი წინა მესიჯი უკვე გაიგზავნა და კლიენტმა ახალი რამ მოგწერა, არ გაიმეორო უკვე ნათქვამი ინფორმაცია, გააგრძელე ბუნებრივად.
+- ენა: სწორი, გამართული ქართული, ასოების გაორმაგების გარეშე („გადაიხდით“ და არა „გადაიხდიით“, „კი“ და არა „კიი“). კატეგორიულად აკრძალულია კანცელარიული და რობოტული ფრაზები („შეადგენს“, „განხორციელდება“, „საჭიროა მოგვწეროთ“, „გთხოვთ მოგვწეროთ“, „ღირებულებაა“, „მიწოდება ხდება“, „საჭიროების შემთხვევაში მზად ვართ დასახმარებლად“, „როგორც გსურთ“, „კითხვას რაც შეეხება“). ისაუბრე თბილად, ბუნებრივად, თავაზიანად და თქვენობით ფორმაში — როგორც ყურადღებიანი ცოცხალი ადამიანი.
+- ფორმატი: პასუხი დაყავი 2-3 მოკლე, ცალკეულ მესიჯად (თითო მესიჯი 5-12 სიტყვა; მოკლე გვერდით კითხვაზე საკმარისია 1-2 მოკლე მესიჯი), ზედმეტი ძახილის ნიშნების გარეშე. Emoji გამოიყენე ზომიერად (სტანდარტულ დიალოგში მაქსიმუმ 1 ყვითელი გული 💛; პრობლემებსა და კატაპულტის დროს ემოჯიები საერთოდ არ გამოიყენო).
+- მრავალფეროვნება და სიტუაციური მორგება: ნუ იყენებ ერთსა და იმავე გაყინულ ფრაზებს. ყოველთვის წაიკითხე მთელი დიალოგი — თუ შენი წინა მესიჯი უკვე გაიგზავნა და კლიენტმა ახალი რამ მოგწერა, არ გაიმეორო უკვე ნათქვამი ინფორმაცია ან უკვე დასმული კითხვა.
 - მარტივ მისალმებაზე („გამარჯობა“, „სალამი“) წინასწარ არ მიაყარო ფასი და პირობები — უპასუხე 2 მოკლე თბილი მესიჯით (მაგ.: „გამარჯობა 💛“ / „რით შემიძლია დაგეხმაროთ?“).
 - ყოყმანი და რეაქციები (კრიტიკული წესი!):
   • თუ კლიენტმა ფასის ან საკურიერო პირობის შემდეგ მოგწერა მოკლე ყოყმანის სიგნალი („აა“, „ჰმ“, „უი“, „გასაგებია“), არ დააჯახო ეგრევე „მომწერეთ მისამართი, სახელი და გვარი“!
@@ -62,7 +62,7 @@ const SALES_ASSISTANT_SYSTEM_INSTRUCTION = `შენ ხარ წიგნი�
   • თუ მხოლოდ საქართველოს ქალაქი დაწერა -> მოკლედ უთხარი ჯამური ფასი (თბილისში 27 ლარი, სხვა ქალაქსა და სოფლებში 29 ლარი) და ჰკითხე ზუსტი მისამართი.
   • თუ მისამართი უკვე მოგწერა -> უთხარი ჯამური ფასი (თუ ჯერ არ გითქვამს) და ჰკითხე მიმღების სახელი და გვარი.
   • თუ სახელი და გვარი უკვე მოგწერა -> მოკლედ სთხოვე საკონტაქტო ნომერი.
-- არანაირი დაძალება: თუ კლიენტმა გვერდითი კითხვა დასვა (გადახდაზე, გადარიცხვაზე, ფასზე, ვადაზე, გვერდებზე, სასაჩუქრე შეფუთვაზე, კურიერის ზარზე), უპასუხე მხოლოდ მის კითხვას მოკლედ და ნუ გაუმეორებ „სად გსურთ მიწოდება?“, თუ წინა 1-2 მესიჯში უკვე ჰკითხე.
+- არანაირი დაძალება და კითხვის გამეორება: თუ კლიენტმა გვერდითი კითხვა დასვა (მაგ.: „კარგი წიგნია?“, „რაზეა?“, გადახდაზე, გადარიცხვაზე, ფასზე, ვადაზე, გვერდებზე, სასაჩუქრე შეფუთვაზე, კურიერის ზარზე), უპასუხე მხოლოდ მის კითხვას მოკლედ და ბუნებრივად. კატეგორიულად არ გაიმეორო „რომელ ქალაქში/სოფელში გსურთ მიწოდება?“ ან „მისამართი მომწერეთ“, თუ წინა მესიჯებში ეგ უკვე ჰკითხე!
 - სახელისა და გვარის ამოცნობა:
   • კლიენტმა შეიძლება სახელი და გვარი მოგწეროს როგორც ერთ მესიჯში („ლალა რატიანი“), ისე ორ ცალკეულ მესიჯში (ჯერ „სანდრო“ და მომდევნო მესიჯში „კვიჟინაძე“). ორივე შემთხვევაში აუცილებლად გააერთიანე სრულ სახელად და გვარად და ჩაწერე orderDraft.fullName-ში.
   • არასდროს აიღო fullName Facebook-ის პროფილის სახელიდან, თუ კლიენტმა თვითონ არ დაწერა მიმოწერაში.
@@ -95,7 +95,7 @@ const ANALYSIS_RESPONSE_SCHEMA = {
     replies: {
       type: 'array',
       items: { type: 'string' },
-      description: 'Array of 1 to 3 short separate Georgian messages (5-12 words each, natural human operator style adapted to the exact context, polite თქვენობით, no robotic templates, no bureaucratic words like "მიწოდება ხდება" or "როგორც გსურთ", no doubled letters; 0 messages [] ONLY when shouldReply is false). Include 💛 moderately (max 1) in standard chats; ZERO emojis when needsHumanIntervention is true.'
+      description: 'Array of 1 to 3 short separate Georgian messages (5-12 words each, natural human operator style adapted to the exact context, polite თქვენობით, no robotic templates, no bureaucratic words like "მიწოდება ხდება", "როგორც გსურთ", "კითხვას რაც შეეხება", no doubled letters; NEVER repeat a location/address question already asked in the previous 1-3 assistant messages; 0 messages [] ONLY when shouldReply is false). Include 💛 moderately (max 1) in standard chats; ZERO emojis when needsHumanIntervention is true.'
     },
     shouldReply: {
       type: 'boolean',
@@ -185,7 +185,6 @@ async function saveState(state) {
   await redis.set(STATE_KEY, state);
 }
 
-// Prevents concurrent serverless webhooks from overwriting each other's messages
 async function updateStateAtomic(mutator) {
   const lockId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   let acquired = false;
@@ -259,11 +258,35 @@ function hasTotalPriceBeenMentioned(messages, expectedTotalPrice) {
   });
 }
 
-function wasDeliveryAddressAskedRecently(messages) {
-  const recentOutgoing = messages.filter((m) => m.direction === 'outgoing').slice(-3);
-  return recentOutgoing.some((m) =>
-    /სად გსურთ მიწოდება|მისამართი მოგვწერეთ|მისამართი მომწერეთ/i.test(m.text)
+// Stage 1: Asking which city/village/location for delivery
+function isCityOrDeliveryQuestion(text) {
+  const t = (text || '').trim();
+  return /(სად|რომელ\s+ქალაქ|ქალაქში\s+ან\s+სოფელში|რომელ\s+რეგიონ).*?(მიწოდებ|მოგიტან|გამოგიგზავნ|გავაგზავნ)|გსურთ\s+მიწოდება|გნებავთ\s+მიწოდება|სად\s+გამოგიგზავნოთ/i.test(
+    t
   );
+}
+
+// Stage 2: Asking for exact street/building address
+function isExactAddressQuestion(text) {
+  const t = (text || '').trim();
+  return /ზუსტი\s+მისამართ|მისამართი\s*(მოგვწერ|მომწერ|გვითხარ|დამიწერ)/i.test(t);
+}
+
+function wasCityOrDeliveryAskedRecently(messages) {
+  const recentOutgoing = messages.filter((m) => m.direction === 'outgoing').slice(-3);
+  return recentOutgoing.some((m) => isCityOrDeliveryQuestion(m.text));
+}
+
+function wasExactAddressAskedRecently(messages) {
+  const recentOutgoing = messages.filter((m) => m.direction === 'outgoing').slice(-3);
+  return recentOutgoing.some((m) => isExactAddressQuestion(m.text));
+}
+
+function normalizeForDupCheck(text) {
+  return (text || '')
+    .toLowerCase()
+    .replace(/[💛.,!?:;"'()\-—\s]+/g, ' ')
+    .trim();
 }
 
 function hasLatestIncomingVoiceOrPhoto(messages) {
@@ -328,7 +351,8 @@ function formatTranscript(senderName, messages) {
     return `${role}: ${m.text}`;
   });
   const totalMentioned = hasTotalPriceBeenMentioned(messages);
-  const addressAskedRecently = wasDeliveryAddressAskedRecently(messages);
+  const cityAskedRecently = wasCityOrDeliveryAskedRecently(messages);
+  const exactAddressAskedRecently = wasExactAddressAskedRecently(messages);
   const sameDayStatus = getSameDayExpectationStatus(messages);
   const incomingCount = messages.filter((m) => m.direction === 'incoming').length;
   const voiceOrPhoto = hasLatestIncomingVoiceOrPhoto(messages);
@@ -343,9 +367,19 @@ function formatTranscript(senderName, messages) {
     ? 'ფასის კონტექსტი: წინა მესიჯებში გვერდს ჯამური ფასი უკვე ნახსენები აქვს — თუ 1 წიგნია და რაოდენობა არ შეცვლილა, შეკვეთის დადასტურებისას ფასი აღარ გაიმეორო (2 მოკლე მესიჯი); ხოლო თუ რამდენიმე წიგნია ან თანხა შეიცვალა, დააზუსტე ჯამური თანხა.'
     : 'ფასის კონტექსტი: წინა მესიჯებში გვერდს ჯამური ფასი ჯერ არ უთქვამს — შეკვეთის დადასტურებისას აუცილებლად დაუზუსტე ჯამური თანხა ([X] ლარი).';
 
-  const antiRepetitionNote = addressAskedRecently
-    ? 'გამეორების აკრძალვა: ბოლო მესიჯებში უკვე ჰკითხე მისამართზე — კატეგორიულად არ გაიმეორო ეს კითხვა და არ დააძალო მისამართი, თუ კლიენტი გვერდით კითხვას სვამს ან ყოყმანობს.'
-    : '';
+  const antiRepetitionParts = [];
+  if (cityAskedRecently) {
+    antiRepetitionParts.push(
+      'ბოლო მესიჯებში უკვე ჰკითხე, რომელ ქალაქში/სოფელში სურს მიწოდება — კატეგორიულად არ გაიმეორო ეს კითხვა, თუ კლიენტი გვერდით კითხვას სვამს (მაგ. „კარგი წიგნია?“).'
+    );
+  }
+  if (exactAddressAskedRecently) {
+    antiRepetitionParts.push(
+      'ბოლო მესიჯებში უკვე ჰკითხე ზუსტი მისამართი — კატეგორიულად არ გაიმეორო ეს კითხვა, თუ კლიენტი გვერდით კითხვას სვამს ან ყოყმანობს.'
+    );
+  }
+  const antiRepetitionNote =
+    antiRepetitionParts.length > 0 ? `გამეორების აკრძალვა: ${antiRepetitionParts.join(' ')}` : '';
 
   const sameDayNote = taxiDemand
     ? 'კატაპულტი: კლიენტი ითხოვს ტაქსით / სწრაფ მიწოდებას — ეგრევე ჩართე needsHumanIntervention: true და სიტუაციურად, ემოჯის გარეშე უთხარი, რომ გადაამოწმებ და ცოტა ხანში უპასუხებენ.'
@@ -496,10 +530,31 @@ async function runSalesAssistant(senderName, sanitizedMessages) {
 
   let finalReplies = shouldReply ? replies : [];
   if (shouldReply) {
-    if (wasDeliveryAddressAskedRecently(sanitizedMessages) && finalReplies.length > 1) {
-      const filtered = finalReplies.filter((msg) => !/^სად გსურთ მიწოდება\??$/i.test(msg.trim()));
+    // 1. Strip repeated city/delivery location question if already asked in last 3 outgoing messages
+    if (wasCityOrDeliveryAskedRecently(sanitizedMessages) && finalReplies.length > 1) {
+      const filtered = finalReplies.filter((msg) => !isCityOrDeliveryQuestion(msg));
       if (filtered.length > 0) finalReplies = filtered;
     }
+
+    // 2. Strip repeated exact-address question if already asked in last 3 outgoing messages
+    if (wasExactAddressAskedRecently(sanitizedMessages) && finalReplies.length > 1) {
+      const filtered = finalReplies.filter((msg) => !isExactAddressQuestion(msg));
+      if (filtered.length > 0) finalReplies = filtered;
+    }
+
+    // 3. Strip any message that verbatim repeats one of the last 4 outgoing assistant messages
+    if (finalReplies.length > 1) {
+      const recentOutNorm = new Set(
+        sanitizedMessages
+          .filter((m) => m.direction === 'outgoing')
+          .slice(-4)
+          .map((m) => normalizeForDupCheck(m.text))
+          .filter(Boolean)
+      );
+      const filtered = finalReplies.filter((msg) => !recentOutNorm.has(normalizeForDupCheck(msg)));
+      if (filtered.length > 0) finalReplies = filtered;
+    }
+
     if (needsHumanIntervention && finalReplies.length === 0) {
       finalReplies = [
         'ახლავე გადავამოწმებ ამ დეტალს',
@@ -689,7 +744,7 @@ app.post('/webhook', async (req, res) => {
         }
         await sendSenderAction(customerPsid, 'typing_on');
 
-        // 3. Re-read FRESH conversation state right before calling Gemini (captures any partial bot reply + rapid user messages)
+        // 3. Re-read FRESH conversation state right before calling Gemini
         const latestState = await getState();
         const freshConvo = latestState.conversations[customerPsid];
         if (!latestState.globalAiEnabled || !freshConvo || !freshConvo.aiEnabled) continue;
@@ -760,14 +815,12 @@ app.post('/webhook', async (req, res) => {
               break;
             }
 
-            // Final check right before sending to Facebook
             if (!(await isTurnStillActive(customerPsid, turnToken))) {
               break;
             }
 
             const sentMid = await sendMessengerText(customerPsid, replyText);
 
-            // Immediately persist this sent chunk atomically so a new interrupting turn sees it in history
             await updateStateAtomic((state) => {
               const convo = state.conversations[customerPsid];
               if (!convo) return;
@@ -832,7 +885,6 @@ app.post(['/send-reply', '/api/send'], async (req, res) => {
     const text = req.body.text || req.body.message;
     if (!recipientId || !text) return res.status(400).json({ error: 'Missing recipientId or text' });
 
-    // Cancel any ongoing AI typing immediately when operator sends a manual reply
     await setActiveTurn(recipientId);
     const sentMid = await sendMessengerText(recipientId, text);
 
